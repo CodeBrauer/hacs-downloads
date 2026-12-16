@@ -6,7 +6,7 @@
 
 GitHub release downloads for Home Assistant and ESPHome projects.
 
-Formerly HACS Download Analytics. The dashboard shows total downloads, daily and weekly growth, distribution, and per-version performance. Projects can track either one release asset or a labeled pair, with combined totals and separate asset-level results shown in the same dashboard. The site remains fully static: no database or always-on backend is required. A scheduled GitHub Action records one compact history snapshot per day.
+Formerly HACS Download Analytics. The dashboard shows total downloads, daily and weekly growth, distribution, and per-version performance. Projects can track either one release asset or a labeled pair, with combined totals and separate asset-level results shown in the same dashboard. The site remains fully static: no database or always-on backend is required. A GitHub Action is scheduled to record a compact history snapshot each day.
 
 [View the live dashboard](https://thomasgregg.github.io/hacs-downloads/) · [Report an issue](https://github.com/thomasgregg/hacs-downloads/issues)
 
@@ -178,7 +178,7 @@ When the query parameter is missing or invalid, the dashboard restores the most 
 
 The included [GitHub Pages workflow](.github/workflows/deploy-pages.yml) builds and deploys the dashboard after every push to `main`. It also supports manual runs from the repository's **Actions** tab.
 
-At 04:17 UTC each day, the same workflow captures current download counters, replaces that day's entry in `public/download-history.json`, commits the updated file, and deploys the refreshed dashboard. Manual workflow runs also capture a snapshot.
+The same workflow is scheduled for 04:17 UTC each day. It records current counters in `public/download-history.json`, commits the file, and deploys the refreshed dashboard. Delayed and manual runs retain their actual capture times, even when two runs fall on the same UTC date. Only an identical timestamp replaces a snapshot.
 
 1. Open the repository on GitHub.
 2. Go to **Settings → Pages**.
@@ -198,9 +198,9 @@ Use `/` for a user or organization site served from the domain root.
 
 ## Download history, caching, and API limits
 
-`public/download-history.json` keeps up to 400 days of daily snapshots. New snapshots also record repository stars. Star growth starts with snapshots containing stars; older snapshots are not treated as zero. Changes include stars removed. Each snapshot stores the total and per-release counters for every configured project. Multi-asset snapshots additionally store totals by asset and asset counters by release so growth and velocity can use the same breakdown as the live dashboard. The dashboard calculates 24-hour and 7-day changes from snapshots taken at approximately the same UTC time.
+`public/download-history.json` keeps up to 400 days of daily snapshots. New snapshots also record repository stars. Star growth starts with snapshots containing stars; older snapshots are not treated as zero. Changes include stars removed. Each snapshot stores the total and per-release counters for every configured project. Multi-asset snapshots additionally store totals by asset and asset counters by release so growth and velocity can use the same breakdown as the live dashboard. Daily and weekly changes use the closest snapshot within 18 hours of the target time, one or seven days earlier. Daily summaries show the elapsed hours rounded to the nearest hour. Hover over a bar for its exact UTC interval.
 
-The first snapshot establishes the baseline. Daily changes become available after the second snapshot, weekly changes after seven days, and period comparisons after two complete periods. Missing intervals are shown as collecting rather than estimated.
+The first snapshot establishes the baseline. Daily changes become available after the second snapshot, weekly changes after seven days, and period comparisons after two complete periods. When an interval is missing, the chart skips it and keeps earlier valid bars. The latest summary stays blank if its baseline is missing. Period comparisons require adjacent intervals.
 
 When an existing project changes from one tracked asset to a labeled pair, older snapshots do not contain a compatible asset breakdown and are intentionally excluded from the new growth calculation. The first multi-asset snapshot establishes a fresh baseline; stacked velocity appears after a compatible comparison snapshot is available.
 

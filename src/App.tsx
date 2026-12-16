@@ -103,12 +103,15 @@ type GrowthDelta = {
 };
 
 type MetricGrowth = {
+  dayHours?: number;
   day: GrowthDelta | null;
   week: GrowthDelta | null;
   capturedAt: string | null;
 };
 
 type GrowthSeriesPoint = {
+  isLatest: boolean;
+  baselineAt: string;
   capturedAt: string;
   label: string;
   value: number;
@@ -262,6 +265,27 @@ function isDownloadHistory(value: unknown): value is DownloadHistory {
   ));
 }
 
+// Both the summary and the chart must use the same baseline on irregular schedules.
+function findBaselineIndex(points: { capturedAt: string }[], end: number, days: number) {
+  const target = Date.parse(points[end].capturedAt) - days * DAY_MS;
+  const tolerance = 18 * 60 * 60 * 1000;
+  let best = -1;
+  let distance = Infinity;
+  for (let index = end - 1; index >= 0; index -= 1) {
+    const offset = Date.parse(points[index].capturedAt) - target;
+    if (offset < -tolerance) break;
+    if (Math.abs(offset) <= tolerance && Math.abs(offset) <= distance) {
+      best = index;
+      distance = Math.abs(offset);
+    }
+  }
+  return best;
+}
+
+function elapsedHours(start: string, end: string) {
+  return Math.round((Date.parse(end) - Date.parse(start)) / 3_600_000);
+}
+
 export function calculateMetricGrowth(
   history: DownloadHistory | null,
   projectId: string,
@@ -276,15 +300,10 @@ export function calculateMetricGrowth(
 
   const latest = points.at(-1);
   if (!latest) return { day: null, week: null, capturedAt: null };
-  const latestTime = Date.parse(latest.capturedAt);
+  const dayBaseline = points[findBaselineIndex(points, points.length - 1, 1)];
+  const weekBaseline = points[findBaselineIndex(points, points.length - 1, 7)];
 
-  const calculateDelta = (days: number): GrowthDelta | null => {
-    const targetTime = latestTime - days * DAY_MS;
-    const baseline = points.slice(0, -1).reduce<(typeof points)[number] | null>((closest, point) => {
-      if (Math.abs(Date.parse(point.capturedAt) - targetTime) > 18 * 60 * 60 * 1000) return closest;
-      if (!closest) return point;
-      return Math.abs(Date.parse(point.capturedAt) - targetTime) < Math.abs(Date.parse(closest.capturedAt) - targetTime) ? point : closest;
-    }, null);
+  const calculateDelta = (baseline: (typeof points)[number] | undefined): GrowthDelta | null => {
     if (!baseline) return null;
     const absolute = latest.value - baseline.value;
     return {
@@ -294,8 +313,9 @@ export function calculateMetricGrowth(
   };
 
   return {
-    day: calculateDelta(1),
-    week: calculateDelta(7),
+    day: calculateDelta(dayBaseline),
+    dayHours: dayBaseline ? elapsedHours(dayBaseline.capturedAt, latest.capturedAt) : undefined,
+    week: calculateDelta(weekBaseline),
     capturedAt: latest.capturedAt,
   };
 }
@@ -324,17 +344,12 @@ export function buildGrowthSeries(
 
   while (endpointIndex > 0 && series.length < limit) {
     const endpoint = points[endpointIndex];
-    const targetTime = Date.parse(endpoint.capturedAt) - periodDays * DAY_MS;
-    let baselineIndex = -1;
-    let baselineDistance = Number.POSITIVE_INFINITY;
-    for (let index = 0; index < endpointIndex; index += 1) {
-      const distance = Math.abs(Date.parse(points[index].capturedAt) - targetTime);
-      if (distance <= 18 * 60 * 60 * 1000 && distance < baselineDistance) {
-        baselineIndex = index;
-        baselineDistance = distance;
-      }
+    const baselineIndex = findBaselineIndex(points, endpointIndex, periodDays);
+    if (baselineIndex < 0) {
+      // Skip an unmeasured interval without discarding the history before it.
+      endpointIndex -= 1;
+      continue;
     }
-    if (baselineIndex < 0) break;
 
     const date = new Date(endpoint.capturedAt);
     const baseline = points[baselineIndex];
@@ -345,6 +360,8 @@ export function buildGrowthSeries(
         ]))
       : undefined;
     series.unshift({
+      isLatest: endpointIndex === points.length - 1,
+      baselineAt: baseline.capturedAt,
       capturedAt: endpoint.capturedAt,
       label: new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date),
       value: endpoint.total - baseline.total,
@@ -399,7 +416,7 @@ function StatCard({ label, value, note, icon, growth, historyStatus, loading = f
       <strong>{value}</strong>
       <p>{note}</p>
       {!loading && growth && <div className="growth-deltas" title={growth.capturedAt ? `Growth snapshot captured ${formatDate(growth.capturedAt)}` : 'Growth history is being collected'}>
-        <GrowthCell label="24 hours" delta={growth.day} historyStatus={historyStatus} />
+        <GrowthCell label={`${growth.dayHours ?? 24} hours`} delta={growth.day} historyStatus={historyStatus} />
         <GrowthCell label="7 days" delta={growth.week} historyStatus={historyStatus} />
       </div>}
     </article>
@@ -863,8 +880,11 @@ export default function Home() {
   ), [growthRange, hasAssetBreakdown, history, project.id, trackedAssets]);
   const growthUnit = hasAssetBreakdown ? 'tracked downloads' : 'downloads';
   const maxGrowth = Math.max(1, ...growthSeries.map((point) => Math.abs(point.value)));
-  const latestGrowth = growthSeries.at(-1) ?? null;
-  const previousGrowth = growthSeries.at(-2) ?? null;
+  const lastBar = growthSeries.at(-1);
+  const latestGrowth = lastBar?.isLatest ? lastBar : null;
+  const latestHours = latestGrowth ? elapsedHours(latestGrowth.baselineAt, latestGrowth.capturedAt) : 24;
+  const priorBar = growthSeries.at(-2);
+  const previousGrowth = priorBar && priorBar.capturedAt === latestGrowth?.baselineAt ? priorBar : null;
   const growthComparison = latestGrowth && previousGrowth && previousGrowth.value > 0
     ? ((latestGrowth.value - previousGrowth.value) / previousGrowth.value) * 100
     : null;
@@ -994,7 +1014,7 @@ export default function Home() {
                 const secondaryDownloads = secondaryAsset ? point.assets?.[secondaryAsset.id] ?? 0 : 0;
                 const showAssetStack = hasAssetBreakdown && secondaryAsset && primaryDownloads >= 0 && secondaryDownloads >= 0;
                 return (
-                <div className="velocity-column" key={point.capturedAt} aria-label={`${point.label}: ${point.value} net new ${hasAssetBreakdown ? `tracked downloads, ${primaryDownloads} ${primaryAsset.label}, ${secondaryDownloads} ${secondaryAsset?.label}` : growthUnit}`}>
+                <div className="velocity-column" key={point.capturedAt} title={`${formatDate(point.baselineAt)} – ${formatDate(point.capturedAt)}`} aria-label={`${point.label}: ${point.value} net new ${hasAssetBreakdown ? `tracked downloads, ${primaryDownloads} ${primaryAsset.label}, ${secondaryDownloads} ${secondaryAsset?.label}` : growthUnit}`}>
                   <span className="velocity-value">{formatSignedNumber(point.value)}</span>
                   <span className="velocity-track">
                     {showAssetStack
@@ -1010,7 +1030,7 @@ export default function Home() {
               })}
           </div>
           <aside className="growth-summary" aria-live="polite">
-            <span>Latest {growthRange === 'daily' ? '24 hours' : '7 days'}</span>
+            <span>Latest {growthRange === 'daily' ? `${latestHours} hours` : '7 days'}</span>
             <strong>{latestGrowth ? formatSignedNumber(latestGrowth.value) : '—'}</strong>
             <small>net new {growthUnit}</small>
             {latestGrowth?.assets && hasAssetBreakdown && secondaryAsset && (
@@ -1022,7 +1042,7 @@ export default function Home() {
             <div className={`growth-comparison${growthComparison !== null && growthComparison < 0 ? ' is-down' : ''}`}>
               {growthComparison === null ? 'Waiting for a prior period' : `${formatGrowthPercentage(growthComparison)} vs prior period`}
             </div>
-            <p>History is captured daily at approximately 04:17 UTC. Changes are net gains and may be negative.</p>
+            <p>Snapshots are scheduled daily at 04:17 UTC. Capture times can vary. Missing intervals are skipped.</p>
           </aside>
         </div>
       </section>

@@ -1,12 +1,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { retainSnapshots } from './history.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const projectsPath = path.join(projectRoot, 'src', 'projects.json');
 const historyPath = path.join(projectRoot, 'public', 'download-history.json');
 const githubApiVersion = '2022-11-28';
-const retentionDays = 400;
 
 function resolveAssetName(asset, tag) {
   if (asset.assetName) return asset.assetName;
@@ -79,14 +79,7 @@ const capturedAt = new Date().toISOString();
 const capturedDate = capturedAt.slice(0, 10);
 const projectEntries = await Promise.all(projects.map(async (project) => [project.id, await fetchProject(project)]));
 const nextSnapshot = { capturedAt, projects: Object.fromEntries(projectEntries) };
-const retentionStart = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
-const retainedSnapshots = history.snapshots.filter((snapshot) => (
-  Date.parse(snapshot.capturedAt) >= retentionStart
-  && snapshot.capturedAt.slice(0, 10) !== capturedDate
-));
-
-retainedSnapshots.push(nextSnapshot);
-retainedSnapshots.sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt));
+const retainedSnapshots = retainSnapshots(history.snapshots, nextSnapshot);
 
 await writeFile(historyPath, `${JSON.stringify({ schemaVersion: 1, snapshots: retainedSnapshots }, null, 2)}\n`);
 console.log(`Captured ${capturedDate}: ${projectEntries.length} projects, ${retainedSnapshots.length} retained snapshots.`);
