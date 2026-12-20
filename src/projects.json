@@ -117,5 +117,14 @@
     "assetName": "kodak_photo_printer.zip",
     "mark": "KP",
     "description": "the Kodak Dock Plus PD460 Bluetooth monitoring integration for Home Assistant"
+  },
+  {
+    "id": "native-more-info-card",
+    "name": "Native More Info Card",
+    "owner": "thomasgregg",
+    "repo": "native-more-info-card",
+    "assetName": "native-more-info-card.js",
+    "mark": "NI",
+    "description": "the Native More Info Card for Home Assistant dashboards"
   }
 ]
