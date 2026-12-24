@@ -1,5 +1,7 @@
 # HA Download Analytics
 
+> Fork of [thomasgregg/hacs-downloads](https://github.com/thomasgregg/hacs-downloads) that tracks [Urban Weather](https://github.com/CodeBrauer/ha-urban-weather): [dashboard](https://codebrauer.github.io/hacs-downloads/).
+
 [![Deploy dashboard](https://github.com/thomasgregg/hacs-downloads/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/thomasgregg/hacs-downloads/actions/workflows/deploy-pages.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
